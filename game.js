@@ -1,27 +1,32 @@
-// Nest: drawing, touch and the run. The rules live in logic.js, solved levels in levels.js.
-import { isWon, move, nested, score, solve, start, worth } from './logic.js';
+// Nest: drawing, touch and the path through the levels. The rules live in logic.js,
+// the chapters in chapters.js and their solved levels in levels.js.
+import { CHAPTERS } from './chapters.js';
+import { isGolden, isHome, isOpen, isWon, move, solve, start } from './logic.js';
 import { LEVELS } from './levels.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), ctx = canvas.getContext('2d'), stage = $('stage'), panel = $('panel');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const STEP_MS = 120, RIM = 0.1, SWIPE = 26;
+const STEP_MS = 120, CHEER_MS = 750, VEIL_MS = 260, SAVE_KEY = 'nest-path-1', RIM = 0.1, SWIPE = 26;
 const KEYS = { ArrowUp: 'n', ArrowRight: 'e', ArrowDown: 's', ArrowLeft: 'w', KeyW: 'n', KeyD: 'e', KeyS: 's', KeyA: 'w' };
-const EFFECT = {
-  gold: ['Gold room', 'Every egg inside is worth double. Put gold in gold and it doubles again.'],
-  ice: ['Ice room', 'Anything you push inside slides until it hits something.'],
-  feather: ['Feather room', 'Everything inside is light, so you can push whole rows at once.'],
-};
 const TONE = {
   out: { floor: '#4d9a78', alt: '#459070', rim: '#2b5f54', wall: '#2f6b4d', top: '#6fc07f' },
   plain: { floor: '#ffd9b8', alt: '#fbcba3', rim: '#e0694f', wall: '#b04a3f', top: '#f2937a' },
   gold: { floor: '#ffe680', alt: '#ffdc5c', rim: '#d99100', wall: '#b87400', top: '#fff1b0' },
   ice: { floor: '#d6f5ff', alt: '#bdecfb', rim: '#3a9fc7', wall: '#3a86b0', top: '#ffffff' },
   feather: { floor: '#f1dcff', alt: '#e6c9fb', rim: '#9a62c9', wall: '#8453b3', top: '#ffffff' },
+  honey: { floor: '#f0a445', alt: '#e69535', rim: '#8a4a1c', wall: '#7a3f16', top: '#ffd48f' },
 };
-const toneOf = r => TONE[r === 0 ? 'out' : level.rooms[r].effect ?? 'plain'];
+/** The outside changes with its effect, like a change of season. */
+const OUTSIDE = {
+  ice: { floor: '#dcf0f4', alt: '#cbe6ed', wall: '#5f97a3', top: '#ffffff', bush: '#3b6674', far: '#86b6c1', tree: '#78a9b5', lit: '#a9d2db' },
+  honey: { floor: '#e3ab55', alt: '#d99f47', wall: '#96602a', top: '#f8d68a', bush: '#5f3a17', far: '#a8702f', tree: '#986427', lit: '#c18a42' },
+  feather: { floor: '#cfbaea', alt: '#c3ace2', wall: '#8360b0', top: '#efe3ff', bush: '#4f3776', far: '#8d72b8', tree: '#7f64aa', lit: '#a68dce' },
+  none: { ...TONE.out, bush: '#1d4a3c', far: '#2f6e62', tree: '#2a6258', lit: '#3b8270' },
+};
+const toneOf = r => (r ? TONE[level.rooms[r].effect ?? 'plain'] : OUTSIDE[level.rooms[0].effect ?? 'none']);
 
 // ---- Sprites: letters to colours, drawn at any size ----
-const PAINT = { k: '#1d2b3a', b: '#3fb6d9', B: '#2a86ad', l: '#9fe6f5', w: '#ffffff', y: '#ffb52e', o: '#e8862e', e: '#fff6e6', s: '#e0c9a6', d: '#d08a5a', n: '#8a5a34', N: '#b9824c', m: '#5f3b22', g: '#ffe27a', G: '#f0b429' };
+const PAINT = { k: '#1d2b3a', b: '#3fb6d9', B: '#2a86ad', l: '#9fe6f5', w: '#ffffff', y: '#ffb52e', o: '#e8862e', e: '#fff6e6', s: '#e0c9a6', d: '#d08a5a', n: '#8a5a34', N: '#b9824c', m: '#5f3b22', g: '#ffe27a', G: '#f0b429', q: '#a59a92', Q: '#847a75' };
 const BIRD = {
   s: ['....kkkk....', '..kkbbbbkk..', '.kbbbbbbbbk.', '.kbbbbbbbbk.', 'kbbkwbbwkbbk', 'kbbkkbbkkbbk', 'kBbbbyybbbBk', 'kBBbllllbBBk', '.kBllllllBk.', '.kkllllllkk.', '...kkkkkk...', '...yy..yy...'],
   e: ['....kkkk....', '..kkbbbbkk..', '.kbbbbbbbbk.', '.kbbbbbkwbk.', 'kkbbbbbkkbkk', 'kBBbbbbbbyyy', 'kBBBbbbbbyyk', 'kBBBBbbllbk.', '.kBBbbllllk.', '.kkbllllkk..', '...kkkkk....', '....yy.yy...'],
@@ -30,6 +35,10 @@ const BIRD = {
 const EGG = ['....kkkk....', '...kwweek...', '..kwweeeek..', '..kweededk..', '.kwweeeeeek.', '.kwedeeeesk.', '.keeeeedesk.', '.keeeeeeesk.', '.kedeeeessk.', '..keeeessk..', '...kssskk...', '....kkkk....'];
 const GOLDEN = EGG.map(r => r.replace(/e/g, 'g').replace(/s/g, 'G').replace(/d/g, 'o'));
 const NESTING = ['............', '...nNnnNn...', '..NnmmmmnN..', '.nNmmmmmmNn.', '.NnmmmmmmnN.', 'nNmmmmmmmmNn', 'NnmmmmmmmmnN', '.NnmmmmmmnN.', '.nNnmmmmnNn.', 'N.NnNnnNnN.n', '..nNnNNnNn..', '............'];
+
+// Nests that want gold: dull with a gold heart while they wait, golden once they count.
+const DULL = NESTING.map((r, y) => r.replace(/N/g, 'q').replace(/n/g, 'Q')).map((r, y) => (y === 5 || y === 6 ? `${r.slice(0, 5)}gg${r.slice(7)}` : r));
+const GILDED = NESTING.map(r => r.replace(/N/g, 'g').replace(/n/g, 'G'));
 
 function sprite(rows, x, y, size, mirror) {
   const u = size / 12;
@@ -49,37 +58,42 @@ function sprite(rows, x, y, size, mirror) {
 const box = (x, y, w, h, color) => { ctx.fillStyle = color; const a = Math.round(x), b = Math.round(y); ctx.fillRect(a, b, Math.round(x + w) - a, Math.round(y + h) - b); };
 
 // ---- State ----
-const pick = list => list[Math.floor(Math.random() * list.length)];
-const LENGTH = 7;
-let run, level, state, past, trail, hint = null, anim = null, queue = [], facing = 's', bits = [], done = false, cam = null;
 
-const kind = () => (run.at === 0 ? 'intro' : run.at === 1 ? 'plain' : [...run.picks].sort().join('+'));
+/** Every level in order, with the chapter it belongs to. */
+const PATH = CHAPTERS.flatMap((_, c) => LEVELS[c].map((data, i) => ({ data, chapter: c, first: i === 0 })));
+
+let at = 0, level, state, past, trail, hint = null, anim = null, queue = [], facing = 's', bits = [], cam = null;
+let cheer = 0; // when the level was won, until the next one opens
+let veil = null; // { start, next } while leaves sweep across between levels
+
 const say = text => { $('say').textContent = text; };
+function save() { try { localStorage.setItem(SAVE_KEY, String(at)); } catch { /* private window: progress isn't kept */ } }
+function loadSaved() { try { return Number(localStorage.getItem(SAVE_KEY)) || 0; } catch { return 0; } }
 
-function open(next = pick(LEVELS[kind()])) {
-  level = next;
-  state = start(level); past = []; trail = ''; hint = anim = null; queue = []; facing = 's'; done = false; cam = null;
-  if (run.at === 0) say('Swipe to hop. Push the egg into the red room, onto the nest inside.');
-  else if (run.at === 1) say('Two eggs this time. You can walk into rooms too.');
-  else if (level.best) say('Want more points? Get the nest inside the gold room before you finish.');
-  else say(EFFECT[run.picks.at(-1)][1]);
-  hud();
+function open(index, quiet) {
+  at = Math.max(0, Math.min(PATH.length - 1, index));
+  const { data, chapter, first } = PATH[at];
+  level = data;
+  state = start(level); past = []; trail = ''; hint = anim = null; queue = []; facing = 's'; cheer = 0; cam = null;
+  document.documentElement.style.setProperty('--bg', toneOf(0).far);
+  say(CHAPTERS[chapter].says);
+  save(); hud();
+  if (first && at && !quiet) show(`<h1>${CHAPTERS[chapter].name}</h1><p>${CHAPTERS[chapter].says}</p>`, [['Go', '', () => {}]]);
 }
-function newRun() { run = { at: 0, score: 0, picks: [] }; open(); }
 
 function hud() {
-  const eggs = level.things.map((t, i) => i).filter(i => level.things[i].kind === 'egg');
-  const nestRoom = level.things.findIndex(t => t.room === 1), times = worth(level, [...state, [1, 0, 0]], state.length);
-  $('score').textContent = run.score.toLocaleString();
-  $('level').textContent = `${run.at + 1}/${LENGTH}`;
-  $('worth').textContent = nestRoom < 0 ? '' : times;
-  $('undo').disabled = $('restart').disabled = !past.length || done;
-  $('hint').disabled = done;
-  return eggs;
+  const eggs = level.things.flatMap((t, i) => (t.kind === 'egg' ? [i] : []));
+  $('level').textContent = at + 1;
+  $('of').textContent = `of ${PATH.length}`;
+  $('chapter').textContent = CHAPTERS[PATH[at].chapter].name;
+  $('eggs').textContent = `${eggs.filter(i => isHome(level, state, i)).length}/${eggs.length}`;
+  $('undo').disabled = $('restart').disabled = !past.length || !!cheer;
+  $('hint').disabled = !!cheer;
 }
 
 function step(dir) {
-  if (done || panel.open) return;
+  if (panel.open || veil) return;
+  if (cheer) { advance(); return; }
   if (anim) { if (queue.length < 2) queue.push(dir); return; }
   facing = dir; hint = null;
   const next = move(level, state, dir);
@@ -95,7 +109,7 @@ function land() {
   const from = anim.from;
   anim = null;
   level.things.forEach((t, i) => {
-    if (t.kind !== 'egg' || state[i] === from[i] || !nested(level, state, i) || nested(level, from, i) && state[i].join() === from[i].join()) return;
+    if (t.kind !== 'egg' || !isHome(level, state, i) || isHome(level, from, i)) return;
     const r = onScreen(placeOf(state, i));
     sparkle(r.x + r.s / 2, r.y + r.s / 2, 18, r.s);
   });
@@ -105,33 +119,25 @@ function land() {
 }
 
 function win() {
-  done = true; queue = [];
-  const earned = score(level, state), more = level.best && earned < level.best;
+  cheer = performance.now(); queue = [];
   const me = onScreen(placeOf(state, 0));
   sparkle(me.x + me.s / 2, me.y, 50, Math.max(me.s, 30));
+  say(past.length <= level.par.length ? 'Nested, in the fewest steps there are!' : 'All nested.');
   hud();
-  const go = () => {
-    run.score += earned; run.at++;
-    if (run.at >= LENGTH) finish();
-    else if (run.at === 2 || run.at === 4) draft();
-    else open();
-  };
-  setTimeout(() => show(`<h1>+${earned}</h1><p>${more ? `The eggs could be worth ${level.best} here, if the nest sits inside ${run.picks.filter(p => p === 'gold').length > 1 ? 'both gold rooms' : 'the gold room'} first.`
-    : earned > 100 * level.things.filter(t => t.kind === 'egg').length ? 'Every egg at its very best.' : `All nested in ${past.length} steps.`}</p>`,
-  [['Next level', '', go], ...(more ? [['Try for more', 'Play this one again', () => open(level), 'quiet']] : [])]), 800);
 }
 
-function draft() {
-  const options = ['gold', 'ice', 'feather'].filter(e => LEVELS[[...run.picks, e].sort().join('+')]?.length);
-  show(`<h1>Pick a room</h1><p>It joins every level from here${run.picks.length ? ', next to the one you have' : ''}.</p>`,
-    options.map(e => [EFFECT[e][0], EFFECT[e][1], () => { run.picks.push(e); open(); }, e]));
+/** Sweep leaves across, and open the next level behind them. */
+function goTo(index) { if (!veil) veil = { start: performance.now(), next: index }; }
+function advance() {
+  if (at + 1 < PATH.length) { goTo(at + 1); return; }
+  cheer = 0;
+  show(`<h1>Every egg is home</h1><p>You finished all ${PATH.length} levels.</p>`, [['Start again', '', () => open(0)]]);
 }
-function finish() {
-  show(`<h1>Nest complete</h1><p>${run.score.toLocaleString()} points with ${run.picks.map(p => EFFECT[p][0].toLowerCase()).join(' and ')}.</p>`, [['New run', '', newRun]]);
-}
-function menu(first) {
-  show(`<h1>Nest</h1><ul><li>Push every egg onto a nest.</li><li>Rooms are boxes. Push them around, or walk in through a doorway.</li><li>Push something at a room and it goes inside. Push a room at something and it scoops it up.</li><li>Rooms fit inside rooms, and a room's effect reaches everything in it.</li></ul>`,
-    first ? [['Start', '', () => {}]] : [['Keep playing', '', () => {}], ['Skip this level', '', () => open(), 'quiet'], ['New run', '', newRun, 'quiet']]);
+
+function menu() {
+  show('<h1>Nest</h1><ul><li>Push every egg onto a nest.</li><li>Rooms are boxes. Push them, or walk in through a doorway when they are stuck.</li><li>Push something at a room and it goes inside. Push a room at something and it scoops it up.</li><li>An effect reaches everything inside it, rooms included.</li></ul>',
+    [['Keep playing', '', () => {}], ['Skip this level', '', () => goTo(Math.min(at + 1, PATH.length - 1)), 'quiet'],
+      ...(at ? [['Back one level', '', () => goTo(at - 1), 'quiet'], ['Start from level 1', '', () => goTo(0), 'quiet']] : [])]);
 }
 function show(html, actions) {
   panel.innerHTML = html + actions.map(([label, note, , tone], i) => `<button data-i="${i}" class="${tone ?? ''}">${label}${note ? `<span>${note}</span>` : ''}</button>`).join('');
@@ -175,15 +181,17 @@ function drawRoom(room, r, t, late, now) {
       if (effect === 'ice') { box(px + 2 * u, py + 3 * u, 3 * u, u, '#ffffff'); box(px + 7 * u, py + 8 * u, 2 * u, u, '#ffffff'); }
       else if (effect === 'gold') { if (h < 3) { box(px + 5 * u, py + 3 * u, u, 3 * u, '#fffbe0'); box(px + 4 * u, py + 4 * u, 3 * u, u, '#fffbe0'); } }
       else if (effect === 'feather') { if (h < 3) { box(px + 3 * u, py + 7 * u, 4 * u, u, '#ffffff'); box(px + 5 * u, py + 6 * u, 3 * u, u, '#ffffff'); } }
+      else if (effect === 'honey') { if (h < 3) { box(px + 3 * u, py + 3 * u, 2 * u, 2 * u, tone.top); box(px + 6 * u, py + 6 * u, 3 * u, 2 * u, tone.top); box(px + 7 * u, py + 8 * u, u, 2 * u, tone.top); } }
       else if (!room && h < 2) { box(px + 3 * u, py + 6 * u, u, 2 * u, tone.top); box(px + 5 * u, py + 5 * u, u, 3 * u, tone.top); box(px + 7 * u, py + 7 * u, u, u, h ? '#ffe27a' : '#ff9fb0'); }
     }
   }
-  for (const [x, y] of nests) sprite(NESTING, r.x + x * cell, r.y + y * cell, cell);
+  const twigs = !level.gold ? NESTING : isGolden(level, state, room) ? GILDED : DULL;
+  for (const [x, y] of nests) sprite(twigs, r.x + x * cell, r.y + y * cell, cell);
   for (const [x, y] of walls) {
     const px = r.x + x * cell, py = r.y + y * cell, u = cell / 12;
     if (room) { box(px, py, cell, cell, tone.wall); box(px + u, py + u, cell - 2 * u, cell - 4 * u, tone.top); box(px + 2 * u, py + 2 * u, cell - 4 * u, cell - 6 * u, tone.rim); continue; }
     // Outside, walls are leafy bushes.
-    box(px, py + 2 * u, cell, cell - 2 * u, '#1d4a3c'); box(px + u, py, cell - 2 * u, cell - u, '#1d4a3c');
+    box(px, py + 2 * u, cell, cell - 2 * u, tone.bush); box(px + u, py, cell - 2 * u, cell - u, tone.bush);
     box(px + u, py + u, cell - 2 * u, cell - 4 * u, tone.wall); box(px + 2 * u, py + u, 4 * u, 3 * u, tone.top); box(px + 7 * u, py + 3 * u, 3 * u, 2 * u, tone.top); box(px + 3 * u, py + 6 * u, 3 * u, u, tone.top);
     if (!isWall(x + 1, y) && (x + y) % 3 === 0) { box(px + 8 * u, py + 7 * u, 2 * u, 2 * u, '#ff6f6f'); }
   }
@@ -204,16 +212,20 @@ function drawThing(i, r, t, late, now) {
     box(r.x, r.y, r.s, r.s, PAINT.k);
     box(r.x + u * 0.35, r.y + u * 0.35, r.s - u * 0.7, r.s - u * 0.7, tone.rim);
     box(r.x + u * 0.35, r.y + u * 0.35, r.s - u * 0.7, u * 0.3, tone.top);
-    // Doorways on all four sides.
-    box(r.x + gap, r.y, door, r.s, tone.alt); box(r.x, r.y + gap, r.s, door, tone.alt);
+    // A doorway on each open side.
+    const deep = rim * 1.05;
+    if (isOpen(level, thing.room, 'n')) box(r.x + gap, r.y, door, deep, tone.alt);
+    if (isOpen(level, thing.room, 's')) box(r.x + gap, r.y + r.s - deep, door, deep, tone.alt);
+    if (isOpen(level, thing.room, 'w')) box(r.x, r.y + gap, deep, door, tone.alt);
+    if (isOpen(level, thing.room, 'e')) box(r.x + r.s - deep, r.y + gap, deep, door, tone.alt);
     drawRoom(thing.room, { x: r.x + rim, y: r.y + rim, s: inner }, t, late, now);
     return;
   }
   const hop = moving && !calm ? Math.sin(t * Math.PI) * u * (i ? 0.6 : 2.2) : 0;
   box(r.x + 2 * u, r.y + 10 * u, 8 * u, 1.6 * u, '#00000030');
   if (!i) { sprite(BIRD[facing === 'w' ? 'e' : facing], r.x + u * 0.6, r.y + u * 0.4 - hop, r.s * 0.9, facing === 'w'); return; }
-  const home = nested(level, state, i), lift = home && !calm ? Math.sin(now / 300) * u * 0.4 : 0;
-  const rich = worth(level, state, i) > 100;
+  const home = isHome(level, state, i), lift = home && !calm ? Math.sin(now / 300) * u * 0.4 : 0;
+  const rich = level.gold && isGolden(level, state, state[i][0]);
   sprite(rich ? GOLDEN : EGG, r.x + u * (home ? 1.6 : 1), r.y + u * (home ? 0.6 : 0.6) - hop + lift, r.s * (home ? 0.73 : 0.83));
 }
 
@@ -231,13 +243,14 @@ function draw(now) {
   if (!canvas.width) return;
   const raw = anim ? Math.min(1, (now - anim.start) / (calm ? 1 : STEP_MS)) : 1, t = raw * (2 - raw);
   aimCamera(ms);
-  box(0, 0, canvas.width, canvas.height, '#2f6e62');
+  const season = toneOf(0);
+  box(0, 0, canvas.width, canvas.height, season.far);
   // Forest beyond the clearing.
   const all = onScreen({ x: 0, y: 0, s: 1 }), leaf = all.s / level.rooms[0].size;
   for (let y = -3; y < level.rooms[0].size + 3; y++) for (let x = -2; x < level.rooms[0].size + 2; x++) {
     const px = all.x + x * leaf, py = all.y + y * leaf, h = Math.abs(x * 31 + y * 17) % 7, u = leaf / 12;
-    box(px + u, py + 2 * u, leaf - 2 * u, leaf - 2 * u, h % 2 ? '#2a6258' : '#27594f');
-    box(px + (2 + h) * u, py + 3 * u, 3 * u, 2 * u, '#3b8270');
+    box(px + u, py + 2 * u, leaf - 2 * u, leaf - 2 * u, season.tree);
+    box(px + (2 + h) * u, py + 3 * u, 3 * u, 2 * u, season.lit);
   }
   box(all.x - leaf * 0.08, all.y - leaf * 0.08, all.s + leaf * 0.16, all.s + leaf * 0.16, PAINT.k);
   const late = [];
@@ -254,21 +267,32 @@ function draw(now) {
   for (const b of bits) { b.age += ms; b.x += b.vx * ms; b.y += b.vy * ms; b.vy += 0.0009 * ms; box(b.x, b.y, b.size, b.size, b.color); }
   bits = bits.filter(b => b.age < b.life);
   if (anim && raw === 1) land();
+  if (cheer && !veil && now - cheer > CHEER_MS) advance();
+  if (veil) {
+    // Leaves close in from both sides, then part again on the new level.
+    const half = (now - veil.start) / (calm ? 1 : VEIL_MS);
+    if (half >= 1 && veil.next !== null) { open(veil.next); veil.next = null; }
+    const cover = half < 1 ? half : Math.max(0, 2 - half), wide = canvas.width / 2, rows = 12, high = canvas.height / rows;
+    for (let i = 0; i < rows; i++) {
+      const reach = (wide * 1.25 + high) * cover - (i % 2 ? high * 0.5 : 0) * (cover < 1 ? 1 : 0), color = i % 2 ? '#1d4a3c' : '#26594a';
+      if (reach > 0) { box(0, i * high, Math.min(reach, wide + 1), high + 1, color); box(canvas.width - Math.min(reach, wide + 1), i * high, wide + 1, high + 1, color); }
+    }
+    if (half >= 2) veil = null;
+  }
 }
 
 // ---- Input ----
 function showHint() {
-  if (done || anim) return;
+  if (cheer || anim || veil) return;
   // Follow the stored answer while you are on it, otherwise look for a new way.
-  const answer = [level.bestPath, level.par].find(p => p?.startsWith(trail));
-  hint = answer ? answer[trail.length] : solve(level, state, 25000)?.[0] ?? null;
+  hint = (level.par.startsWith(trail) ? level.par[trail.length] : solve(level, state, 30000)?.[0]) ?? null;
   say(hint ? 'Try this way.' : 'No quick way on from here. Undo a few steps and ask again.');
 }
-function undo() { if (!past.length || done) return; state = past.pop(); trail = trail.slice(0, -1); anim = hint = null; queue = []; hud(); }
+function undo() { if (!past.length || cheer) return; state = past.pop(); trail = trail.slice(0, -1); anim = hint = null; queue = []; hud(); }
 $('undo').onclick = undo;
-$('restart').onclick = () => { if (past.length && !done) { const words = $('say').textContent; open(level); say(words); } };
+$('restart').onclick = () => { if (past.length && !cheer) open(at, true); };
 $('hint').onclick = showHint;
-$('menu').onclick = () => { if (!done) menu(false); };
+$('menu').onclick = () => { if (!cheer && !veil) menu(); };
 addEventListener('keydown', e => {
   if (panel.open || e.ctrlKey || e.metaKey) return;
   if (KEYS[e.code]) { e.preventDefault(); step(KEYS[e.code]); } else if (e.code === 'KeyZ') undo();
@@ -291,6 +315,6 @@ new ResizeObserver(() => {
   canvas.width = Math.round(b.width * d); canvas.height = Math.round(b.height * d); cam = null;
 }).observe(stage);
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ run, level }));
-const begin = d => { if (d?.run) { run = d.run; open(d.level); } else { newRun(); menu(true); } requestAnimationFrame(draw); };
+hot?.snapshot?.(() => ({ at }));
+const begin = d => { open(d?.at ?? loadSaved(), true); requestAnimationFrame(draw); };
 if (hot?.ready) hot.ready(begin); else begin(hot?.data);

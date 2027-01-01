@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isWon, move, score, solve, start, worth } from './logic.js';
+import { CHAPTERS } from './chapters.js';
+import { isGolden, isWon, move, solve, start } from './logic.js';
 import { LEVELS } from './levels.js';
 
 const room = (size, effect = null, nests = []) => ({ size, walls: [], nests, effect });
@@ -39,24 +40,48 @@ test('things pushed onto ice slide', () => {
   assert.deepEqual(go(l, 'e')[1], [1, 2, 1]);
 });
 
-test('gold doubles, and doubles again inside more gold', () => {
-  const l = level([room(3, 'gold'), room(3, 'gold')], egg(1, 1, 1), box(1, 0, 3, 3), box(2, 0, 3, 1));
-  assert.equal(worth(l, start(l), 1), 200);
-  const both = level([room(3, 'gold'), room(3, 'gold')], egg(1, 1, 1), box(1, 2, 1, 1), box(2, 0, 3, 1));
-  assert.equal(worth(both, start(both), 1), 400);
+test('nothing gets through a side with no doorway', () => {
+  const shut = { ...room(3), shut: 'w' };
+  const l = level([shut], egg(0, 1, 2), box(1, 0, 2, 2));
+  assert.equal(move(l, start(l), 'e'), null);
+  assert.ok(move(level([{ ...room(3), shut: 'e' }], egg(0, 1, 2), box(1, 0, 2, 2)), start(l), 'e'));
 });
 
-test('every level can be solved, and its best score reached', () => {
-  for (const [kind, list] of Object.entries(LEVELS)) {
-    assert.ok(list.length, kind);
-    for (const l of list) {
-      assert.ok(isWon(l, go(l, l.par)), kind);
-      if (l.best) assert.equal(score(l, go(l, l.bestPath)), l.best, kind);
-    }
-  }
+test('honey pulls what is right behind you', () => {
+  const l = { rooms: [room(5, 'honey')], things: [{ kind: 'you', at: [0, 2, 2] }, egg(0, 1, 2)] };
+  assert.deepEqual(go(l, 'e'), [[0, 3, 2], [0, 2, 2]]);
+  assert.deepEqual(go(l, 'n'), [[0, 2, 1], [0, 1, 2]], 'not when you turn away');
+});
+
+test('feathers let you push a row, and effects reach inside', () => {
+  const l = { rooms: [room(5, 'feather')], things: [{ kind: 'you', at: [0, 0, 2] }, egg(0, 1, 2), egg(0, 2, 2)] };
+  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [0, 2, 2], [0, 3, 2]]);
+  const ice = { rooms: [room(5, 'ice'), room(3)], things: [{ kind: 'you', at: [1, 0, 1] }, egg(1, 1, 1), box(1, 0, 2, 2)] };
+  ice.rooms[1].walls.push([2, 1]);
+  assert.equal(move(ice, start(ice), 'e'), null);
+});
+
+test('gold levels need the nest inside enough gold', () => {
+  const l = { ...level([room(3, null, [[1, 1]]), room(3, 'gold'), room(3, 'gold')], egg(1, 1, 1), box(1, 2, 1, 1), box(2, 0, 3, 1), box(3, 0, 1, 4)), gold: 1 };
+  assert.ok(isWon(l, start(l)));
+  assert.ok(!isWon({ ...l, gold: 2 }, start(l)));
+  assert.ok(!isGolden(l, start(l), 0));
+});
+
+test('every chapter is full, and every level can be solved', () => {
+  assert.equal(LEVELS.length, CHAPTERS.length);
+  LEVELS.forEach((list, c) => {
+    assert.equal(list.length, CHAPTERS[c].count, CHAPTERS[c].name);
+    for (const l of list) assert.ok(isWon(l, go(l, l.par)), CHAPTERS[c].name);
+  });
+});
+
+test('no level appears twice', () => {
+  const all = LEVELS.flat().map(l => JSON.stringify(l));
+  assert.equal(new Set(all).size, all.length);
 });
 
 test('the solver finds a way', () => {
-  const [l] = LEVELS.intro;
+  const [l] = LEVELS[0];
   assert.equal(solve(l, start(l)).length, l.par.length);
 });

@@ -1,30 +1,38 @@
 # Nest
 
-A recursive sokoban roguelike in pixel art. You are a small bird pushing eggs onto nests, and every room is also a box: push it, walk into it, or put it inside another room.
+A recursive sokoban in pixel art. You are a small bird pushing eggs onto nests, and every room is also a box: push it, walk into it, or put it inside another room. There are 300 levels, one after the other, with a new idea every chapter.
 
 ## Play
 
 - Swipe to hop, or use the arrow keys or WASD. Keep dragging to keep hopping.
 - Push something at a room and it goes inside. Push a room at something and it scoops it up.
 - A room you can't push, you walk into.
-- After levels 2 and 4 you pick a room that joins every level from then on. Its effect reaches everything inside it, however deep:
-  - **Gold:** each egg is worth double. Gold in gold doubles again.
-  - **Ice:** anything you push inside slides until it hits something.
-  - **Feather:** everything is light, so you can push whole rows.
-- A level ends as soon as every egg is on a nest, so nest your rooms first if you want the bigger score.
-- Undo (`Z`), restart and hints are free.
+- Undo (`Z`), restart and hints are free. The menu can skip a level or go back one.
+
+Your place is kept in the browser.
+
+## Ideas, in the order they arrive
+
+- **Shut doors:** nothing gets in or out of a side with no doorway.
+- **Ice:** things you push slide until something stops them.
+- **Rooms in rooms:** push one room into another, with everything in it.
+- **Gold:** the nests only count inside a gold room, and later inside two.
+- **Honey:** whatever is right behind you comes along.
+- **Feather:** everything is light, so you can push whole rows.
+
+An effect reaches everything inside it, however deep. Ice, honey and feather first cover the whole outside, then turn up as single rooms or mixed with gold.
 
 ## Levels
 
-A run is seven levels. Each is picked at random from `levels.js`, from the set that matches the rooms you chose. There are 40 in all, four for each combination.
+`chapters.js` is the path: each chapter's name, what it says, how many levels it has, and recipes for making them. `make-levels.js` follows the recipes. It scatters things at random and keeps a level only if the solver gets through it in a good number of steps and the new idea really matters: take the ice away, say, and the answer has to change. Each chapter then keeps an even spread, sorted from easy to hard.
 
-`make-levels.js` makes them. It scatters things at random and keeps a level only if the solver finds a way through. To make more:
+To add a chapter or more levels, edit `chapters.js` and run:
 
 ```
-npm run levels 20
+npm run levels 4
 ```
 
-Most kinds are quick, but levels where a feather room matters, or where two gold rooms nest, are rare and can take a while to find.
+The number is the most minutes to spend on each chapter. Everything took about seven minutes on two cores.
 
 ## Run it
 
@@ -49,6 +57,7 @@ GitHub Pages is free for public repos only. Make the repo public, set Settings >
 ## Files
 
 - `logic.js`: the rules and the solver, as plain functions.
+- `chapters.js`: the path through the game.
 - `levels.js`: the levels, with their answers.
 - `make-levels.js`: makes `levels.js`.
 - `logic.test.js`: tests, including that every level can be solved.

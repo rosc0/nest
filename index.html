@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Nest</title>
-<meta name="claude:search" content="Nest is a recursive pixel art puzzle roguelike. You are a small bird pushing eggs into nests, where every room is also a box: push it, walk inside it, or put it inside another room. Between levels you pick a new kind of room whose effect reaches everything inside it, such as gold that doubles each egg, ice that makes things slide, or feathers that make them light. In the spirit of sokoban and Patrick's Parabox.">
+<meta name="claude:search" content="Nest is a recursive pixel art puzzle game of 300 levels. You are a small bird pushing eggs into nests, where every room is also a box: push it, walk inside it, or put it inside another room. New ideas arrive chapter by chapter: shut doors, ice that makes things slide, honey that makes them stick, feathers that make them light, and nests that only count inside gold. In the spirit of sokoban and Patrick's Parabox.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Pixelify+Sans:wght@500;700&display=swap">
 <style>
@@ -11,7 +11,7 @@ html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{background:var(--bg);color:var(--pale);font:500 18px/1.3 "Pixelify Sans",ui-monospace,monospace;user-select:none;-webkit-user-select:none;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 header,footer{padding:10px max(14px,calc(50% - 320px))}
 header{display:flex;gap:20px;align-items:end;background:var(--ink)}header div:first-child{flex:1}
-small{display:block;font-size:15px;color:#a9c8c0}b{font-weight:700;font-size:23px;line-height:1.1}#score{font-size:31px;color:var(--egg)}
+small{display:block;font-size:15px;color:#a9c8c0}b{font-weight:700;font-size:23px;line-height:1.1}header b{font-size:28px}#level{color:var(--egg)}#of{display:inline;font-size:17px}
 #stage{position:relative;touch-action:none;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 footer{display:grid;gap:10px;background:var(--ink);padding-bottom:16px}
@@ -23,9 +23,9 @@ dialog{border:0;border-radius:6px;padding:20px;width:min(370px,calc(100vw - 28px
 dialog::backdrop{background:#1d2b3ab0}
 h1{margin:0 0 8px;font-size:36px;line-height:1.05}p{margin:0 0 10px}ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:5px}
 dialog button{display:block;width:100%;margin-top:9px;padding:10px 14px;text-align:left;background:var(--egg)}dialog button span{display:block;font-weight:500;font-size:16px}
-dialog .gold{background:#ffc933}dialog .ice{background:#8fdcf2}dialog .feather{background:#dcb8f2}dialog .quiet{background:#e5d5b5}
+dialog .quiet{background:#e5d5b5}
 </style></head><body>
-<header><div><small>Score</small><b id="score">0</b></div><div><small>Level</small><b id="level"></b></div><div><small>Eggs are worth</small><b id="worth"></b></div></header>
+<header><div><small id="chapter"></small><b>Level <span id="level"></span> <small id="of"></small></b></div><div><small>Eggs home</small><b id="eggs"></b></div></header>
 <main id="stage"><canvas id="c" role="img" aria-label="A forest floor with rooms you can push and walk into. Swipe or use arrow keys."></canvas></main>
 <footer><p id="say" role="status"></p><nav><button id="undo">Undo</button><button id="restart">Restart</button><button id="hint">Hint</button><button id="menu">Menu</button></nav></footer>
 <dialog id="panel"></dialog>
