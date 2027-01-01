@@ -1,12 +1,13 @@
 # Nest
 
-A recursive sokoban in pixel art. You are a small bird pushing eggs onto nests, and every room is also a box: push it, walk into it, or put it inside another room. There are 180 levels, one after the other, with a new idea every chapter.
+A recursive sokoban in pixel art. You are a small bird pushing eggs onto nests, and every room is also a box: push it, walk into it, or put it inside another room. There are 161 levels, one after the other, with a new idea every chapter.
 
 ## Play
 
 - Swipe to hop, or use the arrow keys or WASD. One swipe is one hop; keep your finger down to keep hopping.
-- Push an egg at a room and the room moves too, if there is an empty cell behind it. If not, the egg goes inside, pushing along any egg in the doorway.
-- Push a room at an egg and it scoops it up. Push a room at a room and it goes inside.
+- You push the whole row in front of you, eggs and rooms alike.
+- When a room is stuck, whatever you push at it goes inside, and pushes along what is in there.
+- Push a room at a stuck egg and it scoops it up.
 - A room you can't push, you walk into.
 - Undo (`Z`, or tap with two fingers), restart and hints are free. The menu can skip a level or go back one.
 
@@ -15,13 +16,12 @@ Your place is kept in the browser.
 ## Ideas, in the order they arrive
 
 - **Honey:** whatever is right behind you comes along.
-- **Feather:** everything is light, so you can push whole rows.
 - **Ice:** things you push slide until something stops them.
 - **Shut doors:** nothing gets in or out of a side with no doorway.
 - **Rooms in rooms:** push one room into another, with everything in it.
 - **Gold:** the nests only count inside a gold room, and later inside two.
 
-An effect reaches everything inside it, however deep. Ice, honey and feather first cover the whole outside, then turn up as single rooms or mixed with gold.
+An effect reaches everything inside it, however deep. Ice and honey first cover the whole outside, then turn up as single rooms or mixed with gold.
 
 ## Levels
 

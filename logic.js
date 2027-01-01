@@ -2,10 +2,13 @@
 // A level is { rooms, things }. Room 0 is the outside. things[0] is you; then
 // eggs and room boxes. Each thing is at [room, x, y]. A state is that list of places.
 //
+// A push moves the whole row in front of you. When the far end is stuck, the thing nearest
+// that end with a room to go into goes in, and it pushes along whatever is in there: on to
+// the far wall, or out of the doorway on the other side.
+//
 // A room can have an effect, which reaches everything inside it, however deep:
 //   ice      things you push slide until something stops them
 //   honey    things stick to you, so you pull what is right behind you
-//   feather  everything is light, so you can push whole rows
 //   gold     eggs inside turn golden
 // The outside can have one too. `shut` lists the sides of a room with no doorway.
 // `gold` on a level is how many gold rooms an egg must be inside to count.
@@ -40,39 +43,30 @@ function stepFrom(level, state, [r, x, y], d) {
 
 const isFree = (level, state, cell) => !!cell && !wallAt(level, ...cell) && find(state, ...cell) < 0;
 
-/** Put thing `i` into a cell, shoving or entering whatever is there. Changes `state` only on success. */
-function into(level, state, i, cell, d, pushed, depth = 0, entering = false) {
-  if (!cell || depth > 6 || wallAt(level, ...cell)) return false;
+/** Put thing `i` into a cell, pushing or entering whatever is there. Changes `state` only on success. */
+function into(level, state, i, cell, d, depth = 0) {
+  if (!cell || depth > 16 || wallAt(level, ...cell)) return false;
   const o = find(state, ...cell);
   if (o < 0 || o === i) { state[i] = cell; return true; }
   if (o === 0) return false;
-  // Shove it along. One thing at a time, unless a feather room makes it all light,
-  // or an egg is pushing a room with an empty cell behind it, or going into a room
-  // with another egg in the doorway.
-  const eggCan = level.things[i].kind === 'egg' && (level.things[o].kind === 'room' ? isFree(level, state, stepFrom(level, state, cell, d)) : entering);
-  if (pushed < 1 || eggCan || feels(level, state, cell[0], 'feather')) {
+  const attempt = change => {
     const copy = state.slice();
-    if (into(level, copy, o, stepFrom(level, copy, copy[o], d), d, pushed + 1, depth + 1)) {
-      copy.forEach((p, k) => { state[k] = p; });
-      if (find(state, ...cell) < 0) { state[i] = cell; return true; }
-    }
-  }
+    if (!change(copy) || copy.some((p, k) => k !== i && String(p) === String(copy[i]))) return false;
+    copy.forEach((p, k) => { state[k] = p; });
+    return true;
+  };
+  // Push it along, with everything beyond it.
+  if (attempt(copy => into(level, copy, o, stepFrom(level, copy, cell, d), d, depth + 1) && (copy[i] = cell))) return true;
   // Or go inside it.
   if (level.things[o].kind === 'room') {
-    const r = level.things[o].room, copy = state.slice();
-    if (isOpen(level, r, BACK[wayOf(d)]) && !insideOf(level, state, cell[0]).includes(r) && into(level, copy, i, [r, ...doorIn(level.rooms[r].size, d)], d, pushed, depth + 1, true)) {
-      copy.forEach((p, k) => { state[k] = p; });
-      return true;
-    }
+    const r = level.things[o].room;
+    if (isOpen(level, r, BACK[wayOf(d)]) && !insideOf(level, state, cell[0]).includes(r)
+      && attempt(copy => into(level, copy, i, [r, ...doorIn(level.rooms[r].size, d)], d, depth + 1))) return true;
   }
   // Or, if a room is the thing moving, it scoops up what's in the way.
   if (i && level.things[i].kind === 'room') {
-    const r = level.things[i].room, back = [-d[0], -d[1]], copy = state.slice();
-    if (isOpen(level, r, wayOf(d)) && into(level, copy, o, [r, ...doorIn(level.rooms[r].size, back)], back, pushed, depth + 1, true)) {
-      copy.forEach((p, k) => { state[k] = p; });
-      state[i] = cell;
-      return true;
-    }
+    const r = level.things[i].room, back = [-d[0], -d[1]];
+    if (isOpen(level, r, wayOf(d)) && attempt(copy => into(level, copy, o, [r, ...doorIn(level.rooms[r].size, back)], back, depth + 1) && (copy[i] = cell))) return true;
   }
   return false;
 }
@@ -80,7 +74,7 @@ function into(level, state, i, cell, d, pushed, depth = 0, entering = false) {
 /** One step. Returns the new state, or null if nothing can move. */
 export function move(level, state, dir) {
   const d = DIRS[dir], next = state.slice();
-  if (!into(level, next, 0, stepFrom(level, next, next[0], d), d, 0)) return null;
+  if (!into(level, next, 0, stepFrom(level, next, next[0], d), d)) return null;
   // In honey, whatever was right behind you comes along.
   const [room, x, y] = state[0];
   if (next[0][0] === room && feels(level, state, room, 'honey')) {

@@ -6,7 +6,7 @@ import { LEVELS } from './levels.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), ctx = canvas.getContext('2d'), stage = $('stage'), panel = $('panel');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const STEP_MS = 120, CHEER_MS = 750, VEIL_MS = 260, SAVE_KEY = 'nest-path-2', OLD_KEY = 'nest-path-1', RIM = 0.1;
+const STEP_MS = 120, CHEER_MS = 750, VEIL_MS = 260, SAVE_KEY = 'nest-path-3', RIM = 0.1;
 const SWIPE = 26, HOLD_MS = 420, HOP_MS = 170, TAP_MS = 400; // how far is a swipe, and how long is a hold, a repeat and a tap
 const KEYS = { ArrowUp: 'n', ArrowRight: 'e', ArrowDown: 's', ArrowLeft: 'w', KeyW: 'n', KeyD: 'e', KeyS: 's', KeyA: 'w' };
 const TONE = {
@@ -14,14 +14,12 @@ const TONE = {
   plain: { floor: '#ffd9b8', alt: '#fbcba3', rim: '#e0694f', wall: '#b04a3f', top: '#f2937a' },
   gold: { floor: '#ffe680', alt: '#ffdc5c', rim: '#d99100', wall: '#b87400', top: '#fff1b0' },
   ice: { floor: '#d6f5ff', alt: '#bdecfb', rim: '#3a9fc7', wall: '#3a86b0', top: '#ffffff' },
-  feather: { floor: '#f1dcff', alt: '#e6c9fb', rim: '#9a62c9', wall: '#8453b3', top: '#ffffff' },
   honey: { floor: '#f0a445', alt: '#e69535', rim: '#8a4a1c', wall: '#7a3f16', top: '#ffd48f' },
 };
 /** The outside changes with its effect, like a change of season. */
 const OUTSIDE = {
   ice: { floor: '#dcf0f4', alt: '#cbe6ed', wall: '#5f97a3', top: '#ffffff', bush: '#3b6674', far: '#86b6c1', tree: '#78a9b5', lit: '#a9d2db' },
   honey: { floor: '#e3ab55', alt: '#d99f47', wall: '#96602a', top: '#f8d68a', bush: '#5f3a17', far: '#a8702f', tree: '#986427', lit: '#c18a42' },
-  feather: { floor: '#cfbaea', alt: '#c3ace2', wall: '#8360b0', top: '#efe3ff', bush: '#4f3776', far: '#8d72b8', tree: '#7f64aa', lit: '#a68dce' },
   none: { ...TONE.out, bush: '#1d4a3c', far: '#2f6e62', tree: '#2a6258', lit: '#3b8270' },
 };
 const toneOf = r => (r ? TONE[level.rooms[r].effect ?? 'plain'] : OUTSIDE[level.rooms[0].effect ?? 'none']);
@@ -71,16 +69,22 @@ const say = text => { $('say').textContent = text; };
 function save() { try { localStorage.setItem(SAVE_KEY, String(at)); } catch { /* private window: progress isn't kept */ } }
 function loadSaved() {
   try {
-    const saved = localStorage.getItem(SAVE_KEY) ?? fromOldPath(Number(localStorage.getItem(OLD_KEY)) || 0);
-    return Number(saved) || 0;
+    const saved = localStorage.getItem(SAVE_KEY);
+    if (saved !== null) return Number(saved) || 0;
+    const old = OLD_PATHS.find(({ key }) => localStorage.getItem(key) !== null);
+    return old ? fromOldPath(Number(localStorage.getItem(old.key)) || 0, old.ends) : 0;
   } catch { return 0; }
 }
-/** The first path had 300 levels in another order. Carry on from the first chapter not finished there. */
-function fromOldPath(was) {
-  const ends = { Hatchling: 6, 'The red room': 20, 'Two eggs': 42, 'Shut doors': 66, 'First frost': 82, 'Ice room': 98, 'Rooms in rooms': 122, Gold: 150, Honey: 166, 'Honey room': 180, 'Light as a feather': 196, 'Frozen gold': 212, 'Gold behind doors': 230, 'Sticky gold': 244, 'Floating gold': 256, 'Double gold': 272, 'The deep nest': 300 };
-  const c = CHAPTERS.findIndex(({ name }) => was < ends[name]), begin = Math.max(0, ...Object.values(ends).filter(end => end <= was));
-  const part = (was - begin) / (ends[CHAPTERS[c].name] - begin), here = Object.values(ends).find(end => end > was) === ends[CHAPTERS[c].name];
-  return PATH.findIndex(p => p.chapter === c) + (here ? Math.floor(part * CHAPTERS[c].count) : 0);
+/** Where each chapter ended when the path had other levels, newest first. */
+const OLD_PATHS = [
+  { key: 'nest-path-2', ends: { Hatchling: 5, 'The red room': 15, 'Two eggs': 27, Honey: 37, 'Honey room': 46, 'Light as a feather': 56, 'First frost': 67, 'Shut doors': 79, 'Ice room': 90, 'Rooms in rooms': 103, Gold: 116, 'Sticky gold': 125, 'Floating gold': 134, 'Double gold': 144, 'Frozen gold': 154, 'Gold behind doors': 164, 'The deep nest': 180 } },
+  { key: 'nest-path-1', ends: { Hatchling: 6, 'The red room': 20, 'Two eggs': 42, 'Shut doors': 66, 'First frost': 82, 'Ice room': 98, 'Rooms in rooms': 122, Gold: 150, Honey: 166, 'Honey room': 180, 'Light as a feather': 196, 'Frozen gold': 212, 'Gold behind doors': 230, 'Sticky gold': 244, 'Floating gold': 256, 'Double gold': 272, 'The deep nest': 300 } },
+];
+/** Carry on from the first chapter not finished on an old path, as far in as you were. */
+function fromOldPath(was, ends) {
+  const c = Math.max(0, CHAPTERS.findIndex(({ name }) => was < ends[name])), end = ends[CHAPTERS[c].name];
+  const begin = Math.max(0, ...Object.values(ends).filter(e => e < end));
+  return PATH.findIndex(p => p.chapter === c) + (was > begin ? Math.floor((was - begin) / (end - begin) * CHAPTERS[c].count) : 0);
 }
 
 function open(index, quiet) {
@@ -148,7 +152,7 @@ function advance() {
 }
 
 function menu() {
-  show('<h1>Nest</h1><ul><li>Swipe to hop once. Keep your finger down to keep hopping. Tap with two fingers to undo.</li><li>Push every egg onto a nest.</li><li>Rooms are boxes. Push them, or walk in through a doorway when they are stuck.</li><li>Push an egg at a room and the room moves too, if there is space behind it. If not, the egg goes inside, pushing along any egg in the doorway.</li><li>Push a room at something and it scoops it up, or goes inside if that is a room.</li><li>An effect reaches everything inside it, rooms included.</li></ul>',
+  show('<h1>Nest</h1><ul><li>Swipe to hop once. Keep your finger down to keep hopping. Tap with two fingers to undo.</li><li>Push every egg onto a nest.</li><li>Rooms are boxes. Push them, or walk in through a doorway when they are stuck.</li><li>You push the whole row in front of you, eggs and rooms alike.</li><li>When a room is stuck, whatever you push at it goes inside, and pushes along what is in there.</li><li>Push a room at a stuck egg and it scoops it up.</li><li>An effect reaches everything inside it, rooms included.</li></ul>',
     [['Keep playing', '', () => {}], ['Skip this level', '', () => goTo(Math.min(at + 1, PATH.length - 1)), 'quiet'],
       ...(at ? [['Back one level', '', () => goTo(at - 1), 'quiet'], ['Start from level 1', '', () => goTo(0), 'quiet']] : [])]);
 }
@@ -193,7 +197,6 @@ function drawRoom(room, r, t, late, now) {
       const h = (x * 7 + y * 13 + room * 5) % 5;
       if (effect === 'ice') { box(px + 2 * u, py + 3 * u, 3 * u, u, '#ffffff'); box(px + 7 * u, py + 8 * u, 2 * u, u, '#ffffff'); }
       else if (effect === 'gold') { if (h < 3) { box(px + 5 * u, py + 3 * u, u, 3 * u, '#fffbe0'); box(px + 4 * u, py + 4 * u, 3 * u, u, '#fffbe0'); } }
-      else if (effect === 'feather') { if (h < 3) { box(px + 3 * u, py + 7 * u, 4 * u, u, '#ffffff'); box(px + 5 * u, py + 6 * u, 3 * u, u, '#ffffff'); } }
       else if (effect === 'honey') { if (h < 3) { box(px + 3 * u, py + 3 * u, 2 * u, 2 * u, tone.top); box(px + 6 * u, py + 6 * u, 3 * u, 2 * u, tone.top); box(px + 7 * u, py + 8 * u, u, 2 * u, tone.top); } }
       else if (!room && h < 2) { box(px + 3 * u, py + 6 * u, u, 2 * u, tone.top); box(px + 5 * u, py + 5 * u, u, 3 * u, tone.top); box(px + 7 * u, py + 7 * u, u, u, h ? '#ffe27a' : '#ff9fb0'); }
     }

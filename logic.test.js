@@ -12,31 +12,24 @@ const egg = (...at) => ({ kind: 'egg', at });
 const box = (r, ...at) => ({ kind: 'room', room: r, at });
 const go = (l, path) => [...path].reduce((s, d) => move(l, s, d), start(l));
 
-test('you push one thing at a time', () => {
-  const l = level([], egg(0, 1, 2));
-  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [0, 2, 2]]);
-  assert.equal(move(level([], egg(0, 1, 2), egg(0, 2, 2)), start(level([], egg(0, 1, 2), egg(0, 2, 2))), 'e'), null);
+test('you push the whole row, until it hits a wall', () => {
+  const l = level([], egg(0, 1, 2), egg(0, 2, 2));
+  assert.deepEqual(go(l, 'ee'), [[0, 2, 2], [0, 3, 2], [0, 4, 2]]);
+  assert.equal(move(l, go(l, 'ee'), 'e'), null);
 });
 
-test('an egg pushes a room along, and goes in once the room is stuck', () => {
-  const l = level([room(3)], egg(0, 1, 2), box(1, 0, 2, 2));
-  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [0, 2, 2], [0, 3, 2]]);
-  assert.deepEqual(go(l, 'eee'), [[0, 3, 2], [1, 0, 1], [0, 4, 2]]);
+test('a row of egg, egg, room goes along, then the eggs go in, up to the far wall', () => {
+  const l = level([room(3)], egg(0, 1, 2), egg(0, 2, 2), box(1, 0, 3, 2));
+  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [0, 2, 2], [0, 3, 2], [0, 4, 2]], 'all three move');
+  assert.deepEqual(go(l, 'ee'), [[0, 2, 2], [0, 3, 2], [1, 0, 1], [0, 4, 2]], 'the first egg goes in');
+  assert.deepEqual(go(l, 'eee'), [[0, 3, 2], [1, 0, 1], [1, 1, 1], [0, 4, 2]], 'and is pushed along by the second');
+  assert.deepEqual(go(l, 'eeee'), [[1, 0, 1], [1, 1, 1], [1, 2, 1], [0, 4, 2]], 'then you go in, pushing both');
+  assert.equal(move(l, go(l, 'eeee'), 'e'), null);
 });
 
-test('an egg goes into a room that has anything behind it', () => {
-  const l = level([room(3)], egg(0, 1, 2), box(1, 0, 2, 2), egg(0, 3, 2));
-  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [1, 0, 1], [0, 2, 2], [0, 3, 2]]);
-  const wall = level([room(3)], egg(0, 1, 2), box(1, 0, 2, 2));
-  wall.rooms[0].walls.push([3, 2]);
-  assert.deepEqual(go(wall, 'e')[1], [1, 0, 1]);
-});
-
-test('an egg going into a room pushes the egg in the doorway further in', () => {
-  const l = level([room(3)], egg(0, 3, 2), box(1, 0, 4, 2), egg(1, 0, 1)); // the room is against the edge
-  assert.deepEqual(go(l, 'eee'), [[0, 3, 2], [1, 0, 1], [0, 4, 2], [1, 1, 1]]);
-  l.rooms[1].walls.push([1, 1]);
-  assert.equal(move(l, go(l, 'ee'), 'e'), null, 'not when that egg is stuck');
+test('eggs pushed through a room come out of the other side', () => {
+  const l = { rooms: [room(5), room(3)], things: [{ kind: 'you', at: [1, 0, 1] }, egg(1, 1, 1), egg(1, 2, 1), box(1, 0, 1, 2)] };
+  assert.deepEqual(go(l, 'e'), [[1, 1, 1], [1, 2, 1], [0, 2, 2], [0, 1, 2]]);
 });
 
 test('on ice, an egg slides along behind the room it pushed', () => {
@@ -50,11 +43,11 @@ test('you push a free room, and walk into one that is stuck', () => {
   assert.deepEqual(go(stuck, 'eeee')[0], [1, 0, 1]);
 });
 
-test('a pushed room scoops up an egg, and goes inside another room', () => {
-  const scoop = level([room(3)], egg(0, 2, 2), box(1, 0, 1, 2));
-  assert.deepEqual(go(scoop, 'e')[1], [1, 2, 1]);
-  const nest = level([room(3), room(3)], box(1, 0, 1, 2), box(2, 0, 2, 2));
-  assert.deepEqual(go(nest, 'e')[1], [2, 0, 1]);
+test('a pushed room scoops up a stuck egg, and goes inside a stuck room', () => {
+  const scoop = level([room(3)], egg(0, 4, 2), box(1, 0, 3, 2));
+  assert.deepEqual(go(scoop, 'eee').slice(1), [[1, 2, 1], [0, 4, 2]]);
+  const nest = level([room(3), room(3)], box(1, 0, 3, 2), box(2, 0, 4, 2));
+  assert.deepEqual(go(nest, 'eee')[1], [2, 0, 1]);
 });
 
 test('things pushed onto ice slide', () => {
@@ -77,12 +70,9 @@ test('honey pulls what is right behind you', () => {
   assert.deepEqual(go(l, 'n'), [[0, 2, 1], [0, 1, 2]], 'not when you turn away');
 });
 
-test('feathers let you push a row, and effects reach inside', () => {
-  const l = { rooms: [room(5, 'feather')], things: [{ kind: 'you', at: [0, 0, 2] }, egg(0, 1, 2), egg(0, 2, 2)] };
-  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [0, 2, 2], [0, 3, 2]]);
-  const ice = { rooms: [room(5, 'ice'), room(3)], things: [{ kind: 'you', at: [1, 0, 1] }, egg(1, 1, 1), box(1, 0, 2, 2)] };
-  ice.rooms[1].walls.push([2, 1]);
-  assert.equal(move(ice, start(ice), 'e'), null);
+test('effects reach inside', () => {
+  const ice = { rooms: [room(5, 'ice'), room(5)], things: [{ kind: 'you', at: [1, 0, 2] }, egg(1, 1, 2), box(1, 0, 2, 2)] };
+  assert.deepEqual(go(ice, 'e')[1], [1, 4, 2]);
 });
 
 test('gold levels need the nest inside enough gold', () => {
