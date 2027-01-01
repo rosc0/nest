@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAPTERS } from './chapters.js';
+import { difficulty } from './difficulty.js';
 import { isGolden, isWon, move, solve, start } from './logic.js';
 import { LEVELS } from './levels.js';
 
@@ -17,9 +18,30 @@ test('you push one thing at a time', () => {
   assert.equal(move(level([], egg(0, 1, 2), egg(0, 2, 2)), start(level([], egg(0, 1, 2), egg(0, 2, 2))), 'e'), null);
 });
 
-test('an egg pushed at a room goes in through the doorway', () => {
+test('an egg pushes a room along, and goes in once the room is stuck', () => {
   const l = level([room(3)], egg(0, 1, 2), box(1, 0, 2, 2));
-  assert.deepEqual(go(l, 'e')[1], [1, 0, 1]);
+  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [0, 2, 2], [0, 3, 2]]);
+  assert.deepEqual(go(l, 'eee'), [[0, 3, 2], [1, 0, 1], [0, 4, 2]]);
+});
+
+test('an egg goes into a room that has anything behind it', () => {
+  const l = level([room(3)], egg(0, 1, 2), box(1, 0, 2, 2), egg(0, 3, 2));
+  assert.deepEqual(go(l, 'e'), [[0, 1, 2], [1, 0, 1], [0, 2, 2], [0, 3, 2]]);
+  const wall = level([room(3)], egg(0, 1, 2), box(1, 0, 2, 2));
+  wall.rooms[0].walls.push([3, 2]);
+  assert.deepEqual(go(wall, 'e')[1], [1, 0, 1]);
+});
+
+test('an egg going into a room pushes the egg in the doorway further in', () => {
+  const l = level([room(3)], egg(0, 3, 2), box(1, 0, 4, 2), egg(1, 0, 1)); // the room is against the edge
+  assert.deepEqual(go(l, 'eee'), [[0, 3, 2], [1, 0, 1], [0, 4, 2], [1, 1, 1]]);
+  l.rooms[1].walls.push([1, 1]);
+  assert.equal(move(l, go(l, 'ee'), 'e'), null, 'not when that egg is stuck');
+});
+
+test('on ice, an egg slides along behind the room it pushed', () => {
+  const l = { rooms: [room(7, 'ice'), room(3)], things: [{ kind: 'you', at: [0, 0, 3] }, egg(0, 1, 3), box(1, 0, 2, 3)] };
+  assert.deepEqual(go(l, 'e'), [[0, 1, 3], [0, 5, 3], [0, 6, 3]]);
 });
 
 test('you push a free room, and walk into one that is stuck', () => {
@@ -36,15 +58,17 @@ test('a pushed room scoops up an egg, and goes inside another room', () => {
 });
 
 test('things pushed onto ice slide', () => {
-  const l = level([room(3, 'ice')], egg(0, 1, 2), box(1, 0, 2, 2));
-  assert.deepEqual(go(l, 'e')[1], [1, 2, 1]);
+  const l = level([room(3, 'ice')], egg(0, 3, 2), box(1, 0, 4, 2));
+  assert.deepEqual(go(l, 'eee')[1], [1, 2, 1]);
 });
 
 test('nothing gets through a side with no doorway', () => {
   const shut = { ...room(3), shut: 'w' };
   const l = level([shut], egg(0, 1, 2), box(1, 0, 2, 2));
+  l.rooms[0].walls.push([3, 2]);
   assert.equal(move(l, start(l), 'e'), null);
-  assert.ok(move(level([{ ...room(3), shut: 'e' }], egg(0, 1, 2), box(1, 0, 2, 2)), start(l), 'e'));
+  shut.shut = 'e';
+  assert.ok(move(l, start(l), 'e'));
 });
 
 test('honey pulls what is right behind you', () => {
@@ -74,6 +98,21 @@ test('every chapter is full, and every level can be solved', () => {
     assert.equal(list.length, CHAPTERS[c].count, CHAPTERS[c].name);
     for (const l of list) assert.ok(isWon(l, go(l, l.par)), CHAPTERS[c].name);
   });
+});
+
+test('each chapter climbs, and ends harder than the one before', () => {
+  LEVELS.forEach((list, c) => {
+    const hard = list.map(l => l.hard);
+    assert.deepEqual(hard, [...hard].sort((a, b) => a - b), CHAPTERS[c].name);
+    if (c) assert.ok(hard.at(-1) > LEVELS[c - 1].at(-1).hard, CHAPTERS[c].name);
+  });
+});
+
+test('hard counts choices, not steps', () => {
+  const nest = room(5, null, [[4, 2]]), straight = { rooms: [nest], things: [{ kind: 'you', at: [0, 0, 2] }, egg(0, 1, 2)] };
+  const around = { rooms: [nest], things: [{ kind: 'you', at: [0, 4, 2] }, egg(0, 1, 3)] };
+  assert.ok(difficulty(straight) < difficulty(around));
+  assert.equal(difficulty({ rooms: [room(5, null, [[2, 2]])], things: [{ kind: 'you', at: [0, 2, 2] }, egg(0, 0, 0)] }), null);
 });
 
 test('no level appears twice', () => {

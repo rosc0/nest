@@ -1,13 +1,20 @@
-// Makes levels.js: scatter things at random, and keep a level only if the solver finds
-// a way through it that is a good length and really needs the chapter's new idea.
+// Makes levels.js, so that the whole game climbs. Each chapter opens with a few easy levels
+// to learn its idea on, then carries on up to its own peak, a little above the last one's.
 //
-//   npm run levels            fill every chapter (slow: it works for `minutes` on each)
-//   npm run levels 3          give up on a chapter after 3 minutes and keep what it has
-//   node make-levels.js 3 7   remake chapter 7 alone (counting from 0)
+// It starts from the levels already there, solved again, and keeps any that fit. To fill the
+// gaps it scatters things at random, or takes a good level and changes one thing to make it
+// harder. A level counts only if the solver finds a good answer that needs the chapter's idea.
+//
+//   npm run levels            every chapter, for at most 5 minutes each
+//   npm run levels 3          for at most 3 minutes each
+//   node make-levels.js 3 7   chapter 7 alone (counting from 0)
+//
+// Run it after changing the rules, too: levels that no longer work are replaced.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { CHAPTERS } from './chapters.js';
+import { difficulty } from './difficulty.js';
 import { move, solve, start } from './logic.js';
 
 const minutes = Number(process.argv[2] ?? 5), only = process.argv[3], CAP = 30000, WORK = '.levels';
@@ -57,8 +64,9 @@ function matters(level, simpler) {
   return !other || Math.abs(other.length - level.par.length) >= 2;
 }
 
-function attempt(recipe) {
-  const level = scatter(recipe), path = solve(level, start(level), CAP);
+/** The level with its answer and how hard it is, or null if it doesn't suit the recipe. */
+function judge(level, recipe) {
+  const path = solve(level, start(level), CAP);
   if (!path || path.length < recipe.min || path.length > recipe.max) return null;
   level.par = path;
   const states = walk(level, path);
@@ -72,30 +80,85 @@ function attempt(recipe) {
     if (effect && effect !== 'gold' && !matters(level, withRoom(level, r, { effect: null }))) return null;
     if (shut && recipe.rooms.length < 2 && !matters(level, withRoom(level, r, { shut: '' }))) return null;
   }
-  // Harder: longer, more pushing, more going in and out of rooms.
-  const pushes = states.slice(1).filter((s, i) => s.some((p, k) => k && p.join() !== states[i][k].join())).length;
-  const doors = states.slice(1).filter((s, i) => s.some((p, k) => p[0] !== states[i][k][0])).length;
-  level.hard = path.length + pushes + doors * 2;
-  return level;
+  level.hard = difficulty(level);
+  return level.hard === null ? null : level;
 }
 
-function makeChapter(index) {
-  const { name, count, recipes } = CHAPTERS[index], kept = recipes.map(() => []), each = Math.ceil(count * 4 / recipes.length);
-  const until = Date.now() + minutes * 60000;
-  seed = 7919 * (index + 3);
-  let tries = 0;
-  while (kept.some(k => k.length < each) && Date.now() < until) {
-    const k = tries++ % recipes.length;
-    if (kept[k].length >= each) continue;
-    const level = attempt(recipes[k]);
-    if (level) kept[k].push(level);
+/** A copy of a level with one or two things changed, or null if that makes no sense. */
+function tweak(level, recipe) {
+  const { par, hard, root, ...copy } = structuredClone(level), [out, ...inside] = copy.rooms, size = out.size;
+  const free = (r, n = copy.rooms[r].size) => {
+    const taken = new Set([...copy.rooms[r].walls.map(String), ...copy.rooms[r].nests.map(String), ...copy.things.filter(t => t.at[0] === r).map(t => String(t.at.slice(1)))]);
+    return take(Array.from({ length: n * n }, (_, i) => [i % n, Math.floor(i / n)]).filter(c => !taken.has(String(c))));
+  };
+  for (let i = 1 + random(2); i > 0; i--) {
+    const what = random(6);
+    if (what < 2) copy.things[random(copy.things.length)].at = [0, ...free(0)];
+    else if (what === 2 && out.walls.length) out.walls[random(out.walls.length)] = free(0);
+    else if (what === 3) { if (out.walls.length > size - 3 && random(2)) take(out.walls); else if (out.walls.length < size * 2 - 3) out.walls.push(free(0)); }
+    else if (what === 4) { const r = copy.rooms.findIndex(room => room.nests.length), { nests } = copy.rooms[r]; nests[random(nests.length)] = free(r); }
+    else {
+      const k = random(inside.length || 1);
+      if (!recipe.rooms[k]?.doors) continue;
+      const sides = ['n', 'e', 's', 'w'], shut = Array.from({ length: 1 + random(3) }, () => take(sides)).join('');
+      inside[k].shut = shut;
+    }
   }
-  // Made more than needed: keep an even spread from easy to hard.
-  const all = kept.flat().sort((a, b) => a.hard - b.hard), want = Math.min(count, all.length);
-  const list = Array.from({ length: want }, (_, i) => all[want < 2 ? 0 : Math.round(i * (all.length - 1) / (want - 1))]);
-  console.log(`${index} ${name}: ${want} of ${count}, ${kept.map(k => k.length).join('+')} found in ${tries} tries, ${list[0]?.par.length} to ${list.at(-1)?.par.length} steps`);
+  return copy;
+}
+
+/** What a level is made of, to match it to the recipe it came from. */
+const madeOf = level => JSON.stringify([level.rooms[0].size, level.rooms[0].effect, level.gold ?? 0, level.rooms[0].nests.length, level.things.filter(t => t.kind === 'egg').length,
+  level.rooms.slice(1).map(r => [r.effect, 'shut' in r])]);
+const layout = ({ rooms, things }) => JSON.stringify({ rooms, things });
+
+/** How hard each level of a chapter should be: three to learn on, then up to the peak. */
+function curve(index) {
+  const { count, peak } = CHAPTERS[index], from = index ? CHAPTERS[index - 1].peak * 0.7 : peak * 0.45;
+  return Array.from({ length: count }, (_, i) => (i < 3 ? peak * (0.25 + i * 0.08) : from + (peak - from) * (i - 2) / (count - 3)));
+}
+
+/** The nearest level for each step of the curve, hardest first, no two from the same family. */
+function choose(pool, targets) {
+  const used = new Set(), list = [];
+  for (const want of [...targets].reverse()) {
+    let best = null;
+    for (const l of pool) if (!used.has(l.root) && (!best || Math.abs(l.hard - want) - (l.old ? 0.5 : 0) < Math.abs(best.hard - want) - (best.old ? 0.5 : 0))) best = l;
+    if (best) { used.add(best.root); list.unshift(best); }
+  }
+  return list;
+}
+
+function makeChapter(index, old) {
+  const { name, recipes } = CHAPTERS[index], targets = curve(index), pool = [], seen = new Set();
+  seed = 7919 * (index + 3);
+  const shapes = recipes.map(recipe => madeOf(scatter(recipe)));
+  let roots = 0, kept = 0;
+  const add = (level, recipe, root = roots++, isOld = false) => { if (!seen.has(layout(level))) { seen.add(layout(level)); pool.push({ ...level, root, recipe, old: isOld }); } };
+  for (const { par, ...level } of old) {
+    const k = shapes.indexOf(madeOf(level)), again = k < 0 ? null : judge(level, recipes[k]);
+    if (again) add(again, k, undefined, true);
+  }
+  const until = Date.now() + minutes * 60000;
+  const gaps = () => { const list = choose(pool, targets); return targets.filter((want, i) => !list[i] || Math.abs(list[i].hard - want) > 0.6); };
+  let missing = gaps();
+  for (let tries = 1; missing.length && Date.now() < until; tries++) {
+    const want = missing[random(missing.length)];
+    const near = tries % 3 ? pool.filter(l => l.hard < want).sort((a, b) => b.hard - a.hard).slice(0, 25) : [];
+    if (near.length) {
+      const parent = near[random(near.length)], { recipe, old: _, ...level } = parent, copy = tweak(level, recipes[recipe]), child = copy && judge(copy, recipes[recipe]);
+      if (child && child.hard > parent.hard) add(child, recipe, parent.root);
+    } else {
+      const k = random(recipes.length), level = judge(scatter(recipes[k]), recipes[k]);
+      if (level) add(level, k);
+    }
+    if (tries % 40 === 0) missing = gaps();
+  }
+  const list = choose(pool, targets).sort((a, b) => a.hard - b.hard);
+  kept = list.filter(l => l.old).length;
+  console.log(`${index} ${name}: ${list.length} of ${targets.length}, ${kept} kept, from ${pool.length}. Hard: ${list.map(l => Math.round(l.hard)).join(' ')}, wanted ${Math.round(targets.at(-1))}`);
   mkdirSync(WORK, { recursive: true });
-  writeFileSync(`${WORK}/${index}.json`, JSON.stringify(list.map(({ hard, ...level }) => level)));
+  writeFileSync(`${WORK}/${index}.json`, JSON.stringify(list.map(({ root, recipe, old: _, ...level }) => level)));
 }
 
 // ---- All of them, a few at a time ----
@@ -103,13 +166,13 @@ function makeChapter(index) {
 function collect() {
   const list = CHAPTERS.map((_, i) => (existsSync(`${WORK}/${i}.json`) ? JSON.parse(readFileSync(`${WORK}/${i}.json`, 'utf8')) : []));
   writeFileSync('levels.js', `// Made by make-levels.js. Every level was solved by the rules in logic.js before it was kept.
-// One list per chapter in chapters.js, easy to hard. par is a shortest answer.
+// One list per chapter in chapters.js, easy to hard. par is a shortest answer, and hard is from difficulty.js.
 export const LEVELS = [\n${list.map(c => `  [\n${c.map(l => `    ${JSON.stringify(l)},\n`).join('')}  ],\n`).join('')}];\n`);
   console.log(`${list.flat().length} levels in all`);
 }
 
 if (only === 'collect') collect();
-else if (only !== undefined) makeChapter(Number(only));
+else if (only !== undefined) makeChapter(Number(only), (await import('./levels.js')).LEVELS.flat());
 else {
   const waiting = CHAPTERS.map((_, i) => i);
   const worker = async () => {

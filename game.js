@@ -6,7 +6,8 @@ import { LEVELS } from './levels.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), ctx = canvas.getContext('2d'), stage = $('stage'), panel = $('panel');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const STEP_MS = 120, CHEER_MS = 750, VEIL_MS = 260, SAVE_KEY = 'nest-path-1', RIM = 0.1, SWIPE = 26;
+const STEP_MS = 120, CHEER_MS = 750, VEIL_MS = 260, SAVE_KEY = 'nest-path-2', OLD_KEY = 'nest-path-1', RIM = 0.1;
+const SWIPE = 26, HOLD_MS = 420, HOP_MS = 170, TAP_MS = 400; // how far is a swipe, and how long is a hold, a repeat and a tap
 const KEYS = { ArrowUp: 'n', ArrowRight: 'e', ArrowDown: 's', ArrowLeft: 'w', KeyW: 'n', KeyD: 'e', KeyS: 's', KeyA: 'w' };
 const TONE = {
   out: { floor: '#4d9a78', alt: '#459070', rim: '#2b5f54', wall: '#2f6b4d', top: '#6fc07f' },
@@ -68,7 +69,19 @@ let veil = null; // { start, next } while leaves sweep across between levels
 
 const say = text => { $('say').textContent = text; };
 function save() { try { localStorage.setItem(SAVE_KEY, String(at)); } catch { /* private window: progress isn't kept */ } }
-function loadSaved() { try { return Number(localStorage.getItem(SAVE_KEY)) || 0; } catch { return 0; } }
+function loadSaved() {
+  try {
+    const saved = localStorage.getItem(SAVE_KEY) ?? fromOldPath(Number(localStorage.getItem(OLD_KEY)) || 0);
+    return Number(saved) || 0;
+  } catch { return 0; }
+}
+/** The first path had 300 levels in another order. Carry on from the first chapter not finished there. */
+function fromOldPath(was) {
+  const ends = { Hatchling: 6, 'The red room': 20, 'Two eggs': 42, 'Shut doors': 66, 'First frost': 82, 'Ice room': 98, 'Rooms in rooms': 122, Gold: 150, Honey: 166, 'Honey room': 180, 'Light as a feather': 196, 'Frozen gold': 212, 'Gold behind doors': 230, 'Sticky gold': 244, 'Floating gold': 256, 'Double gold': 272, 'The deep nest': 300 };
+  const c = CHAPTERS.findIndex(({ name }) => was < ends[name]), begin = Math.max(0, ...Object.values(ends).filter(end => end <= was));
+  const part = (was - begin) / (ends[CHAPTERS[c].name] - begin), here = Object.values(ends).find(end => end > was) === ends[CHAPTERS[c].name];
+  return PATH.findIndex(p => p.chapter === c) + (here ? Math.floor(part * CHAPTERS[c].count) : 0);
+}
 
 function open(index, quiet) {
   at = Math.max(0, Math.min(PATH.length - 1, index));
@@ -135,7 +148,7 @@ function advance() {
 }
 
 function menu() {
-  show('<h1>Nest</h1><ul><li>Push every egg onto a nest.</li><li>Rooms are boxes. Push them, or walk in through a doorway when they are stuck.</li><li>Push something at a room and it goes inside. Push a room at something and it scoops it up.</li><li>An effect reaches everything inside it, rooms included.</li></ul>',
+  show('<h1>Nest</h1><ul><li>Swipe to hop once. Keep your finger down to keep hopping. Tap with two fingers to undo.</li><li>Push every egg onto a nest.</li><li>Rooms are boxes. Push them, or walk in through a doorway when they are stuck.</li><li>Push an egg at a room and the room moves too, if there is space behind it. If not, the egg goes inside, pushing along any egg in the doorway.</li><li>Push a room at something and it scoops it up, or goes inside if that is a room.</li><li>An effect reaches everything inside it, rooms included.</li></ul>',
     [['Keep playing', '', () => {}], ['Skip this level', '', () => goTo(Math.min(at + 1, PATH.length - 1)), 'quiet'],
       ...(at ? [['Back one level', '', () => goTo(at - 1), 'quiet'], ['Start from level 1', '', () => goTo(0), 'quiet']] : [])]);
 }
@@ -295,19 +308,49 @@ $('hint').onclick = showHint;
 $('menu').onclick = () => { if (!cheer && !veil) menu(); };
 addEventListener('keydown', e => {
   if (panel.open || e.ctrlKey || e.metaKey) return;
-  if (KEYS[e.code]) { e.preventDefault(); step(KEYS[e.code]); } else if (e.code === 'KeyZ') undo();
+  if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat || ready()) step(KEYS[e.code]); } else if (e.code === 'KeyZ') undo();
 });
-// Swipe to hop once, or keep dragging to keep hopping.
-let touch = null;
-stage.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY }; stage.setPointerCapture(e.pointerId); });
+// One swipe is one hop, however long it is. Keep the finger down to keep hopping that way.
+// A tap with two fingers undoes.
+const fingers = new Map(); // where each finger went down
+let swipe = null, tap = 0, hold = 0; // swipe: the finger that may hop; tap: when a second finger landed
+const ready = () => !anim && !cheer && !veil && !panel.open;
+function letGo() { swipe = null; clearTimeout(hold); }
+function keepHopping(dir, wait) {
+  hold = setTimeout(() => {
+    if (cheer || veil || panel.open) return;
+    if (ready()) step(dir);
+    keepHopping(dir, HOP_MS);
+  }, wait);
+}
+stage.addEventListener('pointerdown', e => {
+  if (e.isPrimary) fingers.clear();
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  stage.setPointerCapture(e.pointerId);
+  const hopped = fingers.size > 1 && !swipe && !tap;
+  letGo();
+  if (fingers.size === 1) { swipe = e.pointerId; tap = 0; } else tap = fingers.size === 2 && !hopped ? performance.now() : 0;
+});
 stage.addEventListener('pointermove', e => {
-  if (!touch) return;
-  const dx = e.clientX - touch.x, dy = e.clientY - touch.y, far = Math.max(Math.abs(dx), Math.abs(dy));
-  if (far < (touch.moved ? SWIPE * 1.6 : SWIPE)) return;
-  step(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : (dy > 0 ? 's' : 'n'));
-  touch = { x: e.clientX, y: e.clientY, moved: true };
+  const from = fingers.get(e.pointerId);
+  if (!from) return;
+  const dx = e.clientX - from.x, dy = e.clientY - from.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return;
+  tap = 0;
+  if (swipe !== e.pointerId) return;
+  swipe = null;
+  const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : (dy > 0 ? 's' : 'n');
+  step(dir);
+  keepHopping(dir, HOLD_MS);
 });
-for (const end of ['pointerup', 'pointercancel']) stage.addEventListener(end, () => { touch = null; });
+for (const end of ['pointerup', 'pointercancel']) stage.addEventListener(end, e => {
+  letGo();
+  fingers.delete(e.pointerId);
+  if (end === 'pointercancel') tap = 0;
+  if (fingers.size || !tap) return;
+  if (performance.now() - tap < TAP_MS) undo();
+  tap = 0;
+});
 
 // ---- Start ----
 new ResizeObserver(() => {
@@ -315,6 +358,6 @@ new ResizeObserver(() => {
   canvas.width = Math.round(b.width * d); canvas.height = Math.round(b.height * d); cam = null;
 }).observe(stage);
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ at }));
-const begin = d => { open(d?.at ?? loadSaved(), true); requestAnimationFrame(draw); };
+hot?.snapshot?.(() => ({ at, path: SAVE_KEY }));
+const begin = d => { open(d?.path === SAVE_KEY ? d.at : loadSaved(), true); requestAnimationFrame(draw); };
 if (hot?.ready) hot.ready(begin); else begin(hot?.data);
